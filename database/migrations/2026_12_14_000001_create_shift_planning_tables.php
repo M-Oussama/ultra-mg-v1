@@ -28,7 +28,8 @@ return new class extends Migration {
         });
         Schema::create('shift_rotation_assignments', function (Blueprint $table) {
             $table->foreignId('rotation_id')->constrained('shift_rotations');
-            $table->foreignId('employee_id')->constrained('employees');
+            // Legacy employees tables use MyISAM. Validate employee IDs in the application.
+            $table->unsignedBigInteger('employee_id')->index();
             $table->unsignedTinyInteger('position');
             $table->primary(['rotation_id', 'employee_id']);
         });
