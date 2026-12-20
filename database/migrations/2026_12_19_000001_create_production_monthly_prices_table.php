@@ -9,11 +9,12 @@ return new class extends Migration {
     {
         Schema::create('production_monthly_prices', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('department_id')->constrained('departments')->cascadeOnDelete();
+            // Legacy departments and users tables use MyISAM and cannot enforce foreign keys.
+            $table->unsignedBigInteger('department_id');
             $table->unsignedSmallInteger('year');
             $table->unsignedTinyInteger('month');
             $table->decimal('price_per_kg', 20, 3);
-            $table->foreignId('updated_by')->nullable()->constrained('users')->nullOnDelete();
+            $table->unsignedBigInteger('updated_by')->nullable()->index();
             $table->timestamps();
             $table->unique(['department_id', 'year', 'month'], 'production_monthly_price_period');
         });
