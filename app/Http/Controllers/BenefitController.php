@@ -145,16 +145,10 @@ class BenefitController extends Controller
             $departmentCosts = $unitCostsByDepartment[$deptId] ?? [];
             $saleDate = Carbon::parse($sale->sale_date);
             $saleMonthKey = $saleDate->format('Y-m');
-            $rawMaterialPrice = $rawMaterialPriceCache[$saleMonthKey][$deptId] ?? null;
-            if ($rawMaterialPrice === null) {
-                $rawMaterialPrice = $this->resolveMonthlyRawMaterialPrice(
-                    (int) $saleDate->year,
-                    (int) $saleDate->month,
-                    $deptId > 0 ? $deptId : null
-                );
-                $rawMaterialPriceCache[$saleMonthKey][$deptId] = $rawMaterialPrice;
+            if ($isProduction) {
+                [$rawMaterialPrice, $hasMonthlyPrice] = $rawMaterialPriceCache[$saleMonthKey][$deptId]
+                    ??= $this->productionRate($saleDate, $deptId);
             }
-            $rawMaterialPrice = (float) $rawMaterialPrice;
             $saleCost = 0.0;
 
             foreach ($sale->saleItems as $saleItem) {
@@ -170,7 +164,7 @@ class BenefitController extends Controller
                 }
 
                 $unitCost = $isProduction
-                    ? $this->resolveProductionUnitCost($product, $rawMaterialPrice, $saleDate)
+                    ? $this->resolveProductionUnitCost($product, $rawMaterialPrice, $saleDate, $hasMonthlyPrice)
                     : (float) ($departmentCosts[$productId] ?? 0);
 
                 if ($unitCost <= 0 && $product?->cost_price > 0) {
@@ -416,13 +410,20 @@ class BenefitController extends Controller
             BenefitBatchUsage::where('benefit_id', $benefit->id)->get()
         );
 
-        $rawMaterialPrice = $rawMaterialSummary['average_unit_price'] > 0
-            ? $rawMaterialSummary['average_unit_price']
-            : $this->calculateMonthlyRawMaterialPrice(
+        $enteredPrice = $benefit->department_id
+            ? \App\Models\ProductionMonthlyPrice::where('department_id', $benefit->department_id)
+                ->where('year', $benefit->year)->where('month', $benefit->month)
+                ->value('price_per_kg')
+            : null;
+        $rawMaterialPrice = $enteredPrice !== null
+            ? (float) $enteredPrice
+            : ($rawMaterialSummary['average_unit_price'] > 0
+                ? $rawMaterialSummary['average_unit_price']
+                : $this->calculateMonthlyRawMaterialPrice(
                 (int) $benefit->year,
                 (int) $benefit->month,
                 $benefit->department_id ? (int) $benefit->department_id : null
-            );
+            ));
 
         $benefit->update([
             'raw_material_price' => round($rawMaterialPrice, 3),
@@ -430,9 +431,7 @@ class BenefitController extends Controller
             'raw_material_cost' => round($rawMaterialSummary['total_cost'], 3),
         ]);
 
-        $benefitDepartment = $benefit->department ?? Department::find($benefit->department_id);
-        $isProduction = $this->isProductionDepartment($benefitDepartment);
-
+        $rates = [];
         ProductBenefit::where('benefit_id', $benefit->id)->delete();
 
         $salesQuery = Sale::with([
@@ -456,6 +455,14 @@ class BenefitController extends Controller
         foreach ($sales as $sale) {
             $saleDate = Carbon::parse($sale->sale_date);
 
+            $isProduction = $this->isProductionDepartment($sale->department);
+            $saleRate = $rawMaterialPrice;
+            $hasMonthlyPrice = false;
+            if ($isProduction) {
+                [$saleRate, $hasMonthlyPrice] = $rates[$sale->department_id]
+                    ??= $this->productionRate($saleDate, $sale->department_id);
+            }
+
             foreach ($sale->saleItems as $saleItem) {
                 $productModel = $saleItem->product;
                 if (!$productModel) {
@@ -473,7 +480,7 @@ class BenefitController extends Controller
                     ?? (($saleItem->price ?? $saleItem->unit_price ?? 0) * $quantity)
                 );
                 $itemCostPerUnit = $isProduction
-                    ? $this->resolveProductionUnitCost($productModel, $rawMaterialPrice, $saleDate)
+                    ? $this->resolveProductionUnitCost($productModel, $saleRate, $saleDate, $hasMonthlyPrice)
                     : floatval($productModel->cost_price ?? 0);
                 $itemCost = $itemCostPerUnit * $quantity;
                 $itemBenefit = $itemRevenue - $itemCost;
@@ -481,6 +488,7 @@ class BenefitController extends Controller
                 $aggregate = $productAggregates[$productId] ?? [
                     'product_id' => $productId,
                     'product' => $productModel,
+                    'rate_total' => 0.0,
                     'revenue' => 0.0,
                     'cost' => 0.0,
                     'quantity' => 0.0,
@@ -488,6 +496,7 @@ class BenefitController extends Controller
 
                 $aggregate['revenue'] += $itemRevenue;
                 $aggregate['cost'] += $itemCost;
+                $aggregate['rate_total'] += $saleRate * $quantity;
                 $aggregate['quantity'] += $quantity;
                 $productAggregates[$productId] = $aggregate;
 
@@ -512,7 +521,7 @@ class BenefitController extends Controller
             ]);
 
             $productBenefit->fill([
-                'raw_material_price' => $rawMaterialPrice,
+                'raw_material_price' => $aggregate['rate_total'] / $quantity,
                 'weight' => floatval($productModel->weight ?? 0),
                 'benefit' => $productBenefitValue,
                 'product_price' => $productPrice,
@@ -783,46 +792,24 @@ class BenefitController extends Controller
         return floatval($result->total_cost) / floatval($result->total_weight);
     }
 
-    private function resolveMonthlyRawMaterialPrice(int $year, int $month, ?int $departmentId = null): float
+    /** @return array{float, bool} Rate per kg and whether it was explicitly entered. */
+    private function productionRate(Carbon $date, int $departmentId): array
     {
-        $benefitQuery = Benefit::where('month', $month)->where('year', $year);
-        if ($departmentId !== null) {
-            $benefitQuery->where('department_id', $departmentId);
-        } else {
-            $benefitQuery->whereNull('department_id');
+        $period = ['department_id' => $departmentId, 'year' => $date->year, 'month' => $date->month];
+        $entered = \App\Models\ProductionMonthlyPrice::where($period)->value('price_per_kg');
+        if ($entered !== null) {
+            return [(float) $entered, true];
         }
 
-        $benefit = $benefitQuery->first();
-        if ($benefit) {
-            if (floatval($benefit->raw_material_quantity) > 0 && floatval($benefit->raw_material_cost) > 0) {
-                return floatval($benefit->raw_material_cost) / floatval($benefit->raw_material_quantity);
-            }
-
-            if (floatval($benefit->raw_material_price) > 0) {
-                return floatval($benefit->raw_material_price);
-            }
+        // Historical months may have only local batch costs or a legacy benefit.
+        $benefit = Benefit::where($period)->first();
+        if ($benefit && $benefit->raw_material_quantity > 0 && $benefit->raw_material_cost > 0) {
+            return [$benefit->raw_material_cost / $benefit->raw_material_quantity, false];
         }
-
-        if ($departmentId !== null) {
-            $globalBenefitQuery = Benefit::where('month', $month)->where('year', $year)->whereNull('department_id');
-            $globalBenefit = $globalBenefitQuery->first();
-            if ($globalBenefit) {
-                if (floatval($globalBenefit->raw_material_quantity) > 0 && floatval($globalBenefit->raw_material_cost) > 0) {
-                    return floatval($globalBenefit->raw_material_cost) / floatval($globalBenefit->raw_material_quantity);
-                }
-
-                if (floatval($globalBenefit->raw_material_price) > 0) {
-                    return floatval($globalBenefit->raw_material_price);
-                }
-            }
-
-            $globalMonthlyPrice = $this->calculateMonthlyRawMaterialPrice($year, $month, null);
-            if ($globalMonthlyPrice > 0) {
-                return $globalMonthlyPrice;
-            }
+        if ($benefit && $benefit->raw_material_price > 0) {
+            return [(float) $benefit->raw_material_price, false];
         }
-
-        return $this->calculateMonthlyRawMaterialPrice($year, $month, $departmentId);
+        return [$this->calculateMonthlyRawMaterialPrice($date->year, $date->month, $departmentId), false];
     }
 
     private function collectMonthKeys(string $from, string $to): array
@@ -839,13 +826,13 @@ class BenefitController extends Controller
         return $keys;
     }
 
-    private function resolveProductionUnitCost(Product $product, float $rawMaterialPrice, ?Carbon $referenceDate = null): float
+    private function resolveProductionUnitCost(Product $product, float $rawMaterialPrice, Carbon $referenceDate, bool $hasMonthlyPrice): float
     {
         $weight = floatval($product->weight ?? 0);
         $componentTotals = $this->productSharedComponentTotals($product, $weight, $referenceDate);
         $baseCost = $componentTotals['raw_material'];
 
-        if ($baseCost <= 0 && $weight > 0 && $rawMaterialPrice > 0) {
+        if (($hasMonthlyPrice || $baseCost <= 0) && $weight > 0 && $rawMaterialPrice > 0) {
             // Product weight is stored in grams, while raw material price is per KG.
             $baseCost = ($weight / 1000.0) * $rawMaterialPrice;
         }

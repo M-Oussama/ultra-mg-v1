@@ -152,6 +152,9 @@ class Permission extends Model
         const DOWNLOAD_CERTIFY_INVOICE = ['ACTION' => 'download', 'SUBJECT' => 'certify_invoices'];
         const PREVIEW_SALE = ['ACTION' => 'preview', 'SUBJECT' => 'sales'];
         const DOWNLOAD_SALE = ['ACTION' => 'download', 'SUBJECT' => 'sales'];
+        const VIEW_CREATOR_SALE = ['ACTION' => 'view_creator', 'SUBJECT' => 'sales'];
+        const MANAGE_PRODUCTION_PRICES = ['ACTION' => 'manage_production_prices', 'SUBJECT' => 'sales'];
+        const MANAGE_BADGE_COLORS_SALE = ['ACTION' => 'manage_badge_colors', 'SUBJECT' => 'sales'];
         const ASSIGN_EMPLOYEE = ['ACTION' => 'assign', 'SUBJECT' => 'employees'];
         const VIEW_ATTENDANCE = ['ACTION' => 'view', 'SUBJECT' => 'attendances'];
         const VIEW_VACATION = ['ACTION' => 'view', 'SUBJECT' => 'vacations'];
@@ -185,7 +188,7 @@ class Permission extends Model
         self::ADD_EMPLOYEE, self::LIST_EMPLOYEE, self::EDIT_EMPLOYEE, self::DELETE_EMPLOYEE, self::ASSIGN_EMPLOYEE,
         self::ADD_PRODUCT, self::LIST_PRODUCT, self::EDIT_PRODUCT, self::DELETE_PRODUCT,
         self::ADD_CERTIFY_INVOICE, self::LIST_CERTIFY_INVOICE, self::EDIT_CERTIFY_INVOICE, self::DELETE_CERTIFY_INVOICE, self::PREVIEW_CERTIFY_INVOICE, self::DOWNLOAD_CERTIFY_INVOICE,
-        self::ADD_SALE, self::LIST_SALE, self::EDIT_SALE, self::DELETE_SALE, self::PREVIEW_SALE, self::DOWNLOAD_SALE,
+        self::ADD_SALE, self::LIST_SALE, self::EDIT_SALE, self::DELETE_SALE, self::PREVIEW_SALE, self::DOWNLOAD_SALE, self::VIEW_CREATOR_SALE, self::MANAGE_BADGE_COLORS_SALE, self::MANAGE_PRODUCTION_PRICES,
         self::ADD_RETURN, self::LIST_RETURN, self::EDIT_RETURN, self::DELETE_RETURN,
         self::ADD_PAYMENT, self::LIST_PAYMENT, self::EDIT_PAYMENT, self::DELETE_PAYMENT,
         self::ADD_BENEFIT, self::LIST_BENEFIT, self::EDIT_BENEFIT, self::DELETE_BENEFIT,
@@ -213,7 +216,7 @@ class Permission extends Model
         self::ADD_EMPLOYEE, self::LIST_EMPLOYEE, self::EDIT_EMPLOYEE, self::DELETE_EMPLOYEE, self::ASSIGN_EMPLOYEE,
         self::ADD_PRODUCT, self::LIST_PRODUCT, self::EDIT_PRODUCT, self::DELETE_PRODUCT,
         self::ADD_CERTIFY_INVOICE, self::LIST_CERTIFY_INVOICE, self::EDIT_CERTIFY_INVOICE, self::DELETE_CERTIFY_INVOICE, self::PREVIEW_CERTIFY_INVOICE, self::DOWNLOAD_CERTIFY_INVOICE,
-        self::ADD_SALE, self::LIST_SALE, self::EDIT_SALE, self::DELETE_SALE, self::PREVIEW_SALE, self::DOWNLOAD_SALE,
+        self::ADD_SALE, self::LIST_SALE, self::EDIT_SALE, self::DELETE_SALE, self::PREVIEW_SALE, self::DOWNLOAD_SALE, self::VIEW_CREATOR_SALE, self::MANAGE_BADGE_COLORS_SALE, self::MANAGE_PRODUCTION_PRICES,
         self::ADD_RETURN, self::LIST_RETURN, self::EDIT_RETURN, self::DELETE_RETURN,
         self::ADD_PAYMENT, self::LIST_PAYMENT, self::EDIT_PAYMENT, self::DELETE_PAYMENT,
         self::ADD_BENEFIT, self::LIST_BENEFIT, self::EDIT_BENEFIT, self::DELETE_BENEFIT,

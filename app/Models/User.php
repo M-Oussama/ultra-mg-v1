@@ -41,6 +41,10 @@ class User extends Authenticatable
         'fcm_platform',
         'fcm_device_name',
         'fcm_token_updated_at',
+        'sales_unpaid_reminder_enabled',
+        'sales_unpaid_reminder_time',
+        'sales_unpaid_reminder_last_sent_at',
+        'sales_badge_color',
     ];
 
     /**
@@ -62,6 +66,9 @@ class User extends Authenticatable
     protected $casts = [
         'email_verified_at' => 'datetime',
         'fcm_token_updated_at' => 'datetime',
+        'sales_unpaid_reminder_enabled' => 'boolean',
+        'sales_unpaid_reminder_last_sent_at' => 'datetime',
+        'sales_badge_color' => 'integer',
     ];
 
     protected $with = ['role', 'departments'];

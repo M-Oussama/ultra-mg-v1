@@ -450,7 +450,7 @@ class AttendancePlanningController extends Controller
      *
      * @return array{0: array<int>, 1: bool, 2: int|null, 3: int|null}
      */
-    private function resolveActiveEmployeeIds(int $month, int $year): array
+    public function resolveActiveEmployeeIds(int $month, int $year): array
     {
         $currentActiveIds = AttendanceActiveEmployee::query()
             ->where('month', $month)

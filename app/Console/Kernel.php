@@ -20,6 +20,10 @@ class Kernel extends ConsoleKernel
             ->dailyAt('08:00')
             ->timezone(config('app.timezone', 'Africa/Algiers'))
             ->withoutOverlapping();
+        $schedule->command('sales:send-unpaid-reminders')
+            ->everyMinute()
+            ->timezone(config('app.timezone', 'Africa/Algiers'))
+            ->withoutOverlapping();
     }
 
     /**

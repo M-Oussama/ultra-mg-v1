@@ -10,6 +10,16 @@ class Sale extends Model
 {
     use HasFactory, SoftDeletes;
 
+    protected static function booted(): void
+    {
+        static::creating(function (Sale $sale): void {
+            if ($sale->department_id && $sale->sale_date) {
+                app(\App\Services\ProductionMonthlyPriceService::class)
+                    ->ensureSaleAllowed((int) $sale->department_id, (string) $sale->sale_date);
+            }
+        });
+    }
+
     protected $fillable = [
         'external_id',
         'sale_date',
@@ -33,7 +43,7 @@ class Sale extends Model
         'paid_amount' => 'double',
         'show_company_info' => 'boolean',
     ];
-    protected $with = ['client','saleStatus','saleItems', 'driver', 'department', 'user'];
+    protected $with = ['client','saleStatus','saleItems', 'driver', 'department'];
 
     public function user()
     {

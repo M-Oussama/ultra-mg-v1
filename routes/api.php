@@ -35,6 +35,7 @@ use App\Http\Controllers\PushTokenController;
 use App\Http\Controllers\RealLogisticsInvoiceController;
 use App\Http\Controllers\RoleController;
 use App\Http\Controllers\SalesSupplierController;
+use App\Http\Controllers\SalesUnpaidReminderController;
 use App\Http\Controllers\SubCertifyInvoiceController;
 use App\Http\Controllers\SupplierController;
 use App\Http\Controllers\SupplyController;
@@ -237,9 +238,16 @@ Route::middleware('auth:sanctum')->group(function () {
 
     /** POS */
     Route::get('/pos/sales/list', [POSController::class, 'getSales'])->middleware('permission:list,sales')->name('getSales');
+    Route::get('/pos/sales/badge-colors', [POSController::class, 'getSalesBadgeColors'])->middleware('permission:manage_badge_colors,sales');
+    Route::post('/pos/sales/badge-colors/{user}', [POSController::class, 'updateSalesBadgeColor'])->middleware('permission:manage_badge_colors,sales');
+    Route::get('/pos/sales/unpaid-reminder', [SalesUnpaidReminderController::class, 'show'])->middleware('permission:list,sales');
+    Route::post('/pos/sales/unpaid-reminder', [SalesUnpaidReminderController::class, 'update'])->middleware('permission:list,sales');
     Route::get('/pos/sales/getPriceHistory/{clientId}/{productId}', [POSController::class, 'getPriceHistory'])->middleware('permission:list,sales')->name('getPriceHistory');
     Route::get('/pos/sales/getData', [POSController::class, 'getData'])->middleware('permission:list,sales')->name('getData');
     Route::post('/pos/sales/store', [POSController::class, 'store'])->middleware('permission:add,sales')->name('store');
+    Route::get('/pos/sales/production-price/{department}', [\App\Http\Controllers\ProductionMonthlyPriceController::class, 'show']);
+    Route::get('/pos/sales/production-price/{department}/history', [\App\Http\Controllers\ProductionMonthlyPriceController::class, 'history'])->middleware('permission:manage_production_prices,sales');
+    Route::post('/pos/sales/production-price/{department}', [\App\Http\Controllers\ProductionMonthlyPriceController::class, 'save'])->middleware('permission:manage_production_prices,sales');
     Route::post('/pos/sales/import-csv', [POSController::class, 'importCsv'])->middleware('permission:add,sales')->name('importSalesCsv');
     Route::post('/pos/sales/import-items-csv', [POSController::class, 'importSaleItemsCsv'])->middleware('permission:add,sales')->name('importSaleItemsCsv');
     Route::post('/pos/sales/import-bundle', [POSController::class, 'importBundle'])->middleware('permission:add,sales')->name('importSalesBundle');
@@ -321,6 +329,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/attendances/career/delete/{id}', [AttendanceController::class, 'deleteEmployeeCareer'])->middleware('permission:delete,attendances')->name('deleteEmployeeCareer');
 
     /** Attendance planning */
+    Route::get('/attendance-plans/shifts', [\App\Http\Controllers\ShiftPlanningController::class, 'index'])->middleware('permission:list,attendances');
+    Route::post('/attendance-plans/shifts', [\App\Http\Controllers\ShiftPlanningController::class, 'store'])->middleware('permission:edit,attendances');
+    Route::delete('/attendance-plans/shifts/{plan}', [\App\Http\Controllers\ShiftPlanningController::class, 'destroy'])->whereNumber('plan')->middleware('permission:delete,attendances');
+    Route::delete('/attendance-plans/shifts/{plan}/versions/{version}', [\App\Http\Controllers\ShiftPlanningController::class, 'destroyVersion'])->whereNumber('plan')->whereNumber('version')->middleware('permission:delete,attendances');
     Route::get('/attendance-plans/active-employees', [\App\Http\Controllers\AttendancePlanningController::class, 'getActiveEmployees'])->middleware('permission:list,attendances')->name('getAttendanceActiveEmployees');
     Route::post('/attendance-plans/active-employees', [\App\Http\Controllers\AttendancePlanningController::class, 'saveActiveEmployees'])->middleware('permission:edit,attendances')->name('saveAttendanceActiveEmployees');
     Route::get('/attendance-plans/monthly-work-days', [\App\Http\Controllers\AttendancePlanningController::class, 'getMonthlyWorkDays'])->middleware('permission:list,attendances')->name('getAttendanceMonthlyWorkDays');

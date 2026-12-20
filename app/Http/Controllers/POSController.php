@@ -15,6 +15,7 @@ use App\Models\SaleItem;
 use App\Models\SaleStatus;
 use App\Models\SupplyItem;
 use App\Models\TruckDriver;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Date;
@@ -26,6 +27,15 @@ use App\Models\AuditLog;
 class POSController extends Controller
 {
     //
+    private function saleRelationsFor(?User $user, array $relations = []): array
+    {
+        if ($user?->hasPermission('view_creator', 'sales')) {
+            $relations[] = 'user:id,name,sales_badge_color';
+        }
+
+        return $relations;
+    }
+
     private function resolvedPackageType(SaleItem $saleItem): string
     {
         $type = trim((string) ($saleItem->package_type ?? $saleItem->product?->package_type ?? ''));
@@ -300,10 +310,9 @@ class POSController extends Controller
         $department_id = $request->input('department_id', '');
 
 
-        $sales = Sale::query();
-
         // Hierarchical Data Isolation
         $user = \Illuminate\Support\Facades\Auth::user();
+        $sales = Sale::query()->with($this->saleRelationsFor($user));
         if ($user && !$user->isGlobalAdmin()) {
             if ($user->isSalesperson() || !$user->isDepartmentManager()) {
                 // Salespeople & regular staff see only their own sales
@@ -319,6 +328,28 @@ class POSController extends Controller
 
         if($client_id !='') {
             $sales->where('client_id', $client_id);
+        }
+        if (trim((string) $searchValue) !== '') {
+            $needle = trim((string) $searchValue);
+            $sales->where(function ($query) use ($needle, $user) {
+                $like = '%' . $needle . '%';
+                $query->where('id', 'LIKE', $like)
+                    ->orWhere('external_id', 'LIKE', $like)
+                    ->orWhere('notes', 'LIKE', $like)
+                    ->orWhereHas('client', function ($clientQuery) use ($like) {
+                        $clientQuery->where('name', 'LIKE', $like)
+                            ->orWhere('surname', 'LIKE', $like)
+                            ->orWhere('company_name', 'LIKE', $like)
+                            ->orWhereRaw("CONCAT(COALESCE(name, ''), ' ', COALESCE(surname, '')) LIKE ?", [$like]);
+                    });
+
+                if ($user?->hasPermission('view_creator', 'sales')) {
+                    $query->orWhereHas('user', function ($userQuery) use ($like) {
+                        $userQuery->where('name', 'LIKE', $like)
+                            ->orWhere('email', 'LIKE', $like);
+                    });
+                }
+            });
         }
         if(intval($status) == 1) {
             $sales->where('balance', 0);
@@ -361,6 +392,69 @@ class POSController extends Controller
         return response()->json(["sales" => $items, "totalPage" => $totalPage, "totalSales"=>$totalSales, 'clients' => $clients]);
     }
 
+    public function getSalesBadgeColors(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $sales = Sale::query()->whereNotNull('user_id');
+
+        if ($user && !$user->isGlobalAdmin()) {
+            if ($user->isSalesperson() || !$user->isDepartmentManager()) {
+                $sales->where('user_id', $user->id);
+            } elseif ($user->hasAssignedDepartments()) {
+                $sales->whereIn('department_id', $user->assignedDepartmentIds());
+            } else {
+                $sales->where('user_id', $user->id);
+            }
+        }
+
+        $departmentId = $request->integer('department_id');
+        if ($departmentId > 0) {
+            $sales->where('department_id', $departmentId);
+        }
+
+        $userIds = $sales->distinct()->pluck('user_id');
+        $salespeople = User::query()
+            ->whereIn('id', $userIds)
+            ->orderBy('name')
+            ->get(['id', 'name', 'sales_badge_color']);
+
+        return response()->json(['salespeople' => $salespeople]);
+    }
+
+    public function updateSalesBadgeColor(Request $request, User $user): JsonResponse
+    {
+        $validated = $request->validate([
+            'color_index' => ['required', 'integer', 'between:0,7'],
+            'department_id' => ['nullable', 'integer'],
+        ]);
+
+        $actor = $request->user();
+        $accessibleSales = Sale::query()->where('user_id', $user->id);
+
+        if ($actor && !$actor->isGlobalAdmin()) {
+            if ($actor->isSalesperson() || !$actor->isDepartmentManager()) {
+                $accessibleSales->where('user_id', $actor->id);
+            } elseif ($actor->hasAssignedDepartments()) {
+                $accessibleSales->whereIn('department_id', $actor->assignedDepartmentIds());
+            } else {
+                $accessibleSales->where('user_id', $actor->id);
+            }
+        }
+
+        if (!empty($validated['department_id'])) {
+            $accessibleSales->where('department_id', $validated['department_id']);
+        }
+
+        abort_unless($accessibleSales->exists(), 404, 'Salesperson not found in the accessible sales scope.');
+
+        $user->update(['sales_badge_color' => $validated['color_index']]);
+
+        return response()->json([
+            'message' => 'Sales badge color updated successfully.',
+            'salesperson' => $user->only(['id', 'name', 'sales_badge_color']),
+        ]);
+    }
+
     public function getData() {
         $clientsQuery = Client::query();
         $driversQuery = TruckDriver::query();
@@ -394,9 +488,9 @@ class POSController extends Controller
 
     }
 
-    public function getSale($saleId) {
+    public function getSale(Request $request, $saleId) {
 
-        $sale = Sale::with(['saleItems.product'])->findOrFail($saleId);
+        $sale = Sale::with($this->saleRelationsFor($request->user(), ['saleItems.product']))->findOrFail($saleId);
         $saleItemStockReferences = $this->buildSaleItemStockReferences($sale);
 
         foreach ($sale->saleItems as $saleItem) {
@@ -421,9 +515,9 @@ class POSController extends Controller
         return response()->json(["sold"=>$sold, "sale" => $sale, "companies" => $companies, "clients"=>$clients]);
     }
 
-    public function getSaleData($saleId) {
+    public function getSaleData(Request $request, $saleId) {
 
-        $sale = Sale::with(['saleItems.product'])->findOrFail($saleId);
+        $sale = Sale::with($this->saleRelationsFor($request->user(), ['saleItems.product']))->findOrFail($saleId);
         $saleItemStockReferences = $this->buildSaleItemStockReferences($sale);
 
         foreach ($sale->saleItems as $saleItem) {
@@ -463,6 +557,8 @@ class POSController extends Controller
         $payment = $data['payment'];
         $balance =  $data['total_amount'] - $data['paymentAmount'];
         $department_id = $data['department_id'] ?? $request->input('department_id', 1);
+        app(\App\Services\ProductionMonthlyPriceService::class)
+            ->ensureSaleAllowed((int) $department_id, (string) $data['sale_date']);
 
         if($payment) {
             if($balance >= 0) {
@@ -1161,14 +1257,16 @@ class POSController extends Controller
         }
     }
 
-    public function getClientInvoices($id){
-        $notPaidInvoices = Sale::where('balance', '>', 0)->where('client_id', $id)->get();
+    public function getClientInvoices(Request $request, $id){
+        $notPaidInvoices = Sale::with($this->saleRelationsFor($request->user()))
+            ->where('balance', '>', 0)->where('client_id', $id)->get();
         return response()->json(["notPaidInvoices" => $notPaidInvoices]);
 
     }
-    public function getPaidInvoices($id, $payment_id){
+    public function getPaidInvoices(Request $request, $id, $payment_id){
 
-        $notPaidInvoices = Sale::where('balance', '>', 0)->where('client_id', $id)->get();
+        $notPaidInvoices = Sale::with($this->saleRelationsFor($request->user()))
+            ->where('balance', '>', 0)->where('client_id', $id)->get();
 
         $paidInvoices = PartialPayment::where('payment_id', $payment_id)->get();
 
